@@ -15,27 +15,61 @@ RELOC_FILE = 0x142084
 RELOC_SIZE = 0x143CF8 - RELOC_FILE
 NEW_LIMIT = 2880  # 24 页 20x24 (76..99) 的容量上限，5760 bytes
 
-# copy_save_comment (0x682B8) 补丁：按双字节边界截断、跳过不可见停顿符 '.'/','、始终补 '\0'
-SAVE_COMMENT_ORIG_OFF = 0x682B8
-SAVE_COMMENT_LIT_OFF = 0x6831C
-SAVE_COMMENT_HOOK_FILE = 0x143800
-SAVE_COMMENT_ORIG_HEAD = bytes.fromhex('e62f34e716de3ea000e6')
-SAVE_COMMENT_TRAMPOLINE = bytes.fromhex('18d02b40090009000900')
-SAVE_COMMENT_HOOK_CODE = bytes.fromhex(
-    '17d100e634e780e22c6232e37336238944600c6008201f893c88078b44600c60'
-    '082019893e88f98bf0af09002e88ed892c88eb8922300b8b37360d8944655c65'
-    '582509890021017150210171deaf027600210171daaf017600e00b0000210900'
-    '92c8298c'
-)
-
 LIMIT_SITES = [0x5C262, 0x5C5CA, 0x5C86A, 0x5D024, 0x5D602]
 MAIN_PTR_SITE = 0x12FD18
 
-# 字体描述符表 (0x13073C) 中的起始纹理页号
-FONT_PAGE_PATCHES = {
-    0x130748: (2, 57, '18x22 page_start (slot A)'),
-    0x13074C: (2, 57, '18x22 page_start (slot B)'),
-    0x130750: (17, 76, '20x24 page_start'),
+# copy_save_comment (0x682B8..0x682C0, 0x6831C..0x68344) 原地补丁：
+# 跳过 <...>，双字节字符原子拷贝不截断（最多 52 字节），始终补 '\0'
+SAVE_COMMENT_PATCHES: dict[int, tuple[int, int, str]] = {
+    0x682B8: (0x2FE6, 0xD117, 'mov.l @(0x17*4,pc), r1 (dst=0x8C29C892)'),
+    0x682BA: (0xE734, 0x6713, 'mov r1, r7'),
+    0x682BC: (0xDE16, 0x7732, 'add #50, r7 (stop when dst > start+50)'),
+    0x682BE: (0xA03E, 0xA032, 'bra 0x68326 (loop)'),
+    0x682C0: (0xE600, 0xE200, 'mov #0, r2 (NUL)'),
+    0x6831C: (0x6544, 0x6044, 'skip_tag: mov.b @r4+, r0'),
+    0x6831E: (0x635C, 0x2008, 'tst r0, r0'),
+    0x68320: (0x2338, 0x890F, 'bt 0x68342 (done)'),
+    0x68322: (0x8903, 0x883E, 'cmp/eq #62, r0 (>)'),
+    0x68324: (0x605C, 0x8BFA, 'bf 0x6831C (skip_tag)'),
+    0x68326: (0x883E, 0x6044, 'loop: mov.b @r4+, r0'),
+    0x68328: (0x8BF8, 0x2008, 'tst r0, r0'),
+    0x6832A: (0x6544, 0x890A, 'bt 0x68342 (done)'),
+    0x6832C: (0x605C, 0x883C, 'cmp/eq #60, r0 (<)'),
+    0x6832E: (0x883C, 0x89F5, 'bt 0x6831C (skip_tag)'),
+    0x68330: (0x89F4, 0x4011, 'cmp/pz r0 (ASCII?)'),
+    0x68332: (0x2E50, 0x8902, 'bt 0x6833A (write1)'),
+    0x68334: (0x655C, 0x2100, 'mov.b r0, @r1 (lead)'),
+    0x68336: (0x2558, 0x7101, 'add #1, r1'),
+    0x68338: (0x8D03, 0x6044, 'mov.b @r4+, r0 (trail)'),
+    0x6833A: (0x7E01, 0x2100, 'write1: mov.b r0, @r1'),
+    0x6833C: (0x7601, 0x7101, 'add #1, r1'),
+    0x6833E: (0x3673, 0x3176, 'cmp/hi r7, r1 (dst > start+50?)'),
+    0x68340: (0x8BF3, 0x8BF1, 'bf 0x68326 (loop)'),
+    0x68344: (0x6EF6, 0x2120, 'done delay: mov.b r2, @r1 (*dst=NUL)'),
+}
+
+# 字体描述符表 (0x13073C..0x130753)：统一所有字号档位 (16x20/18x22/20x24) 采样 20x24 贴图 (12x10, normal=page_20x24, face=33)
+FONT_GRID_PATCHES: dict[int, tuple[int, int, str]] = {
+    0x13073C: (16, 12, '16x20 cols -> 12'),
+    0x13073E: (12, 10, '16x20 rows -> 10'),
+    0x130740: (14, 12, '18x22 cols -> 12'),
+    0x130742: (11, 10, '18x22 rows -> 10'),
+}
+
+FONT_PAGE_PATCHES: dict[int, tuple[int, int | None, str]] = {
+    0x130748: (2, None, '16x20 normal page_start -> 20x24'),
+    0x13074A: (14, 33, '16x20 face page_start -> 20x24_face'),
+    0x13074C: (2, None, '18x22 normal page_start -> 20x24'),
+    0x13074E: (14, 33, '18x22 face page_start -> 20x24_face'),
+    0x130750: (17, None, '20x24 normal page_start -> 20x24'),
+}
+
+# 主对话渲染器 (0x5C8D8) 纹理采样单元格尺寸改 20x24
+UV_CELL_PATCHES: dict[int, tuple[int, int, str]] = {
+    0x5D1B0: (0x85F8, 0xE018, 'src_h: mov #24, r0'),
+    0x5D1B8: (0x03FD, 0xE314, 'src_w: mov #20, r3'),
+    0x5D1DE: (0x85FC, 0xE018, 'v_step: mov #24, r0'),
+    0x5D1EE: (0x00FD, 0xE014, 'u_step: mov #20, r0'),
 }
 
 LIMIT_DESC = {
@@ -52,27 +86,20 @@ def require(condition: bool, message: str) -> None:
         raise ValueError(message)
 
 
-def patch_save_comment(patched: bytearray) -> None:
-    require(
-        bytes(patched[SAVE_COMMENT_ORIG_OFF : SAVE_COMMENT_ORIG_OFF + len(SAVE_COMMENT_ORIG_HEAD)])
-        == SAVE_COMMENT_ORIG_HEAD,
-        f'Unexpected copy_save_comment prologue at 0x{SAVE_COMMENT_ORIG_OFF:05X}',
-    )
-    hook_end = SAVE_COMMENT_HOOK_FILE + len(SAVE_COMMENT_HOOK_CODE)
-    require(
-        all(b == 0 for b in patched[SAVE_COMMENT_HOOK_FILE:hook_end]),
-        f'Save-comment hook target 0x{SAVE_COMMENT_HOOK_FILE:05X} is not zero-filled',
-    )
-    hook_va = LOAD_BASE + SAVE_COMMENT_HOOK_FILE
-    patched[SAVE_COMMENT_HOOK_FILE:hook_end] = SAVE_COMMENT_HOOK_CODE
-    patched[SAVE_COMMENT_ORIG_OFF : SAVE_COMMENT_ORIG_OFF + len(SAVE_COMMENT_TRAMPOLINE)] = (
-        SAVE_COMMENT_TRAMPOLINE
-    )
-    struct.pack_into('<I', patched, SAVE_COMMENT_LIT_OFF, hook_va)
-    print(f'  save-comment hook 0x{SAVE_COMMENT_ORIG_OFF:05X} -> 0x{hook_va:08X} ({len(SAVE_COMMENT_HOOK_CODE)}B)')
+def apply_u16_patches(
+    patched: bytearray,
+    patches: dict[int, tuple[int, int, str]],
+    tag: str,
+) -> None:
+    for off, (old_val, _, desc) in patches.items():
+        cur = struct.unpack_from('<H', patched, off)[0]
+        require(cur == old_val, f'Unexpected {desc} at 0x{off:05X}: 0x{cur:04X}')
+    for off, (old_val, new_val, desc) in patches.items():
+        struct.pack_into('<H', patched, off, new_val)
+        print(f'  {tag:<5s} 0x{off:05X} ({desc}): 0x{old_val:04X} -> 0x{new_val:04X}')
 
 
-def relocate_main_table(data: bytes, page_20x24: int = 76) -> bytes:
+def relocate_main_table(data: bytes, page_20x24: int = 57) -> bytes:
     patched = bytearray(data)
     table_bytes = ORIG_LIMIT * 2
     new_table_bytes = NEW_LIMIT * 2
@@ -108,9 +135,8 @@ def relocate_main_table(data: bytes, page_20x24: int = 76) -> bytes:
     for off in LIMIT_SITES:
         struct.pack_into('<H', patched, off, NEW_LIMIT)
 
-    for off, (old_page, new_page, desc) in FONT_PAGE_PATCHES.items():
-        if off == 0x130750:
-            new_page = page_20x24
+    for off, (_, fixed_page, _) in FONT_PAGE_PATCHES.items():
+        new_page = page_20x24 if fixed_page is None else fixed_page
         struct.pack_into('<H', patched, off, new_page)
 
     require(
@@ -127,15 +153,15 @@ def relocate_main_table(data: bytes, page_20x24: int = 76) -> bytes:
             f'Limit update failed at 0x{off:05X}',
         )
 
-    patch_save_comment(patched)
-
     print(f'  main ptr  0x{MAIN_PTR_SITE:05X}: 0x{MAIN_TABLE_VA:08X} -> 0x{new_main_va:08X} (file 0x{RELOC_FILE:05X})')
     for off in LIMIT_SITES:
         print(f'  limit 0x{off:05X} ({LIMIT_DESC.get(off, "?")}): 0x{ORIG_LIMIT:04X} -> 0x{NEW_LIMIT:04X} ({NEW_LIMIT})')
-    for off, (old_page, new_page, desc) in FONT_PAGE_PATCHES.items():
-        if off == 0x130750:
-            new_page = page_20x24
+    for off, (old_page, fixed_page, desc) in FONT_PAGE_PATCHES.items():
+        new_page = page_20x24 if fixed_page is None else fixed_page
         print(f'  font  0x{off:05X} ({desc}): {old_page} -> {new_page}')
+    apply_u16_patches(patched, FONT_GRID_PATCHES, 'grid')
+    apply_u16_patches(patched, UV_CELL_PATCHES, 'uv')
+    apply_u16_patches(patched, SAVE_COMMENT_PATCHES, 'save')
     return bytes(patched)
 
 
@@ -153,7 +179,7 @@ def main() -> None:
         print(f'ERROR: {in_path} not found', file=sys.stderr)
         sys.exit(1)
 
-    page_20x24 = 76
+    page_20x24 = 57
     if args.layout_meta:
         page_20x24 = int(json.loads(Path(args.layout_meta).read_text(encoding='utf-8'))['page_20x24'])
     if args.page_20x24 is not None:

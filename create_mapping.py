@@ -8,7 +8,7 @@ from sbox import MAIN_FONT_SLOTS, load_sjis_table, sjis_to_char
 
 TAG_RE = re.compile(r'<[^>]*>')
 FACE_TAG_RE = re.compile(r'<FONT\b[^>]*\bface\s*=', re.IGNORECASE)
-FACE_MAX_SLOTS = 462  # 18x22_face (14..16, 3 * 154) 与 20x24_face (33..36, 4 * 120 = 480) 的公共上限
+FACE_MAX_SLOTS = 480  # 20x24_face (33..36, 4 * 120) 的槽位上限
 
 
 def chars_in_text(text: str) -> set[str]:

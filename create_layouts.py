@@ -3,7 +3,7 @@ import csv
 import json
 from pathlib import Path
 
-BASE_18X22_START = 57
+BASE_20X24_START = 57
 
 
 def main() -> None:
@@ -26,15 +26,11 @@ def main() -> None:
             max_used = idx
     active_slots = max_used + 1
 
-    pages_18 = (active_slots + 153) // 154
     pages_20 = (active_slots + 119) // 120
-    start_18 = BASE_18X22_START
-    start_20 = start_18 + pages_18
+    start_20 = BASE_20X24_START
 
     tex_configs = [
-        (start_18, start_18 + pages_18 - 1, 14, 11, 18, 22, '18x22'),
         (start_20, start_20 + pages_20 - 1, 12, 10, 20, 24, '20x24'),
-        (14, 16, 14, 11, 18, 22, '18x22_face'),
         (33, 36, 12, 10, 20, 24, '20x24_face'),
     ]
 
@@ -68,8 +64,6 @@ def main() -> None:
 
     meta = {
         'active_slots': active_slots,
-        'page_18x22': start_18,
-        'pages_18x22': pages_18,
         'page_20x24': start_20,
         'pages_20x24': pages_20,
     }

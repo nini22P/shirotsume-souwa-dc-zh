@@ -78,19 +78,13 @@ rebuild_syspvr_mrg() {
     python -m mrg_tool syspvr unpack -i "$raw_mrg" -o "$work_dir"
     echo "Unpack ${mrg_name}.MRG -> $work_dir/"
 
-    python generate_texture.py -i build/18x22.txt --page-start 57 \
-        --cell-w 18 --cell-h 22 --font "$default_font" --font-size 40 \
-        --scale-x 0.95 --offset-y 8 --shrink-pages 2-13,17-32 -o "$work_dir"
     python generate_texture.py -i build/20x24.txt --page-start "$PAGE_20X24" \
-        --cell-w 20 --cell-h 24 --font "$default_font" --font-size 46 \
-        --scale-x 0.95 --offset-y 9 -o "$work_dir"
+        --cell-w 20 --cell-h 24 --font "$default_font" --font-size 44 \
+        --scale-x 0.90 --offset-y 9 --shrink-pages 2-32 -o "$work_dir"
 
-    python generate_texture.py -i build/18x22_face.txt --page-start 14 \
-        --cell-w 18 --cell-h 22 --font "$face_font" --font-size 40 \
-        --scale-x 0.95 --offset-y 8 -o "$work_dir"
     python generate_texture.py -i build/20x24_face.txt --page-start 33 \
-        --cell-w 20 --cell-h 24 --font "$face_font" --font-size 46 \
-        --scale-x 0.95 --offset-y 9 -o "$work_dir"
+        --cell-w 20 --cell-h 24 --font "$face_font" --font-size 44 \
+        --scale-x 0.90 --offset-y 9 -o "$work_dir"
 
     python -m mrg_tool syspvr pack -i "$work_dir" -o "$out_mrg"
 }
