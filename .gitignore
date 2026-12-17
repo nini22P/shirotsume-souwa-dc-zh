@@ -1,6 +1,9 @@
 build
+work
 __pycache__
 raw
+bin/python/
 
 *.tga
 char_analysis.txt
+
