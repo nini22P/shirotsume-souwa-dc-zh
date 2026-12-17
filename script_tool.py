@@ -1,6 +1,6 @@
 import argparse, csv, sys, unicodedata
 from pathlib import Path
-from sbox import decrypt_text, encrypt_text
+from sbox import build_enc_map_from_mapping, decrypt_text, encrypt_text
 
 
 def list_script_files(scripts_dir):
@@ -186,15 +186,15 @@ def build_translation_map(csv_path):
     return tmap
 
 
-def apply_cbll(stmt, translation, mapping):
+def apply_cbll(stmt, translation, mapping, sbox_enc_map=None):
     strs = list(iter_strings(stmt))
     if not strs:
         return None
     ss, se, old_text_enc = strs[-1]
-    new_text_enc = encrypt_text(encode_by_mapping(_escape(translation), mapping))
+    new_text_enc = encrypt_text(encode_by_mapping(_escape(translation), mapping), sbox_enc_map)
     return stmt[:ss+1] + new_text_enc + stmt[se:]
 
-def apply_cblx(stmt, translation, mapping):
+def apply_cblx(stmt, translation, mapping, sbox_enc_map=None):
     strs = list(iter_strings(stmt))
     if len(strs) < 3:
         return None
@@ -211,10 +211,10 @@ def apply_cblx(stmt, translation, mapping):
     if idx >= len(strs):
         return None
     ss, se, _ = strs[idx]
-    new_text_enc = encrypt_text(encode_by_mapping(_escape(translation), mapping))
+    new_text_enc = encrypt_text(encode_by_mapping(_escape(translation), mapping), sbox_enc_map)
     return stmt[:ss+1] + new_text_enc + stmt[se:]
 
-def do_import(scripts_dir, csv_path, mapping):
+def do_import(scripts_dir, csv_path, mapping, sbox_enc_map=None):
     tmap = build_translation_map(csv_path)
     if not tmap:
         print('No translations found in CSV (translation column empty)')
@@ -254,9 +254,9 @@ def do_import(scripts_dir, csv_path, mapping):
 
             try:
                 if func_name in ('_CBll', '_CTxt'):
-                    new_stmt = apply_cbll(stmt, trans, mapping)
+                    new_stmt = apply_cbll(stmt, trans, mapping, sbox_enc_map)
                 elif func_name == '_CBlX':
-                    new_stmt = apply_cblx(stmt, trans, mapping)
+                    new_stmt = apply_cblx(stmt, trans, mapping, sbox_enc_map)
                 else:
                     stats['skipped'] += 1
                     continue
@@ -367,7 +367,8 @@ def main():
             do_extract(args.input, args.output)
         case 'import':
             mapping = load_mapping(args.mapping) if args.mapping else {}
-            do_import(args.input, args.csv, mapping)
+            sbox_enc_map = build_enc_map_from_mapping(args.mapping) if args.mapping else None
+            do_import(args.input, args.csv, mapping, sbox_enc_map)
         case 'decrypt':
             do_decrypt(args.input)
         case _:

@@ -7,6 +7,7 @@ from pathlib import Path
 from sbox import MAIN_FONT_SLOTS, load_sjis_table, sjis_to_char
 
 TAG_RE = re.compile(r'<[^>]*>')
+FACE_TAG_RE = re.compile(r'<FONT\b[^>]*\bface\s*=', re.IGNORECASE)
 FACE_MAX_SLOTS = 462  # 18x22_face (14..16, 3 * 154) 与 20x24_face (33..36, 4 * 120 = 480) 的公共上限
 
 
@@ -36,7 +37,7 @@ def collect_face_chars(rows: list[dict[str, str]]) -> set[str]:
     face_chars: set[str] = set()
     for r in rows:
         trans = r.get('translation', '').strip()
-        if 'FONT' in trans and 'face=' in trans:
+        if FACE_TAG_RE.search(trans):
             clean = TAG_RE.sub('', trans)
             face_chars.update(clean)
     return face_chars
@@ -73,14 +74,11 @@ def main() -> int:
     if bin_csv_rows:
         face_chars.update(collect_face_chars(bin_csv_rows))
 
-    protected_slots: set[int] = {idx for idx, ch in enumerate(dc_chars) if ch in trans_chars and ch not in untranslated_chars}
-    kept_slots: set[int] = set(protected_slots)
-    kept_chars: set[str] = {dc_chars[idx] for idx in kept_slots}
+    kept_slots: set[int] = set()
+    kept_chars: set[str] = set()
 
     face_kept_slots: set[int] = set()
     for idx in range(min(FACE_MAX_SLOTS, len(dc_chars))):
-        if idx in kept_slots:
-            continue
         ch = dc_chars[idx]
         if ch in untranslated_chars or (ch in face_chars and ch in trans_chars and ch not in kept_chars):
             kept_slots.add(idx)
@@ -202,10 +200,9 @@ def main() -> int:
                 sj_bytes = (code >> 8, code & 0xFF)
             else:
                 sj_bytes = sjis_table[idx] if idx < len(sjis_table) else (0, 0)
-            is_face = (
+            is_face = bool(
                 (cn_char and cn_char in face_chars)
                 or (idx in face_kept_slots)
-                or (idx in protected_slots and target_jp in face_chars)
             )
             w.writerow([
                 idx,

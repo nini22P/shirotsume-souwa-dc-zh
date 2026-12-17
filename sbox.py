@@ -1,3 +1,4 @@
+import csv
 from pathlib import Path
 
 LOAD_BASE = 0x8C010000
@@ -56,10 +57,30 @@ def _build_maps() -> tuple[dict[tuple[int, ...], tuple[int, ...]], dict[tuple[in
     return enc, dec
 
 
+def build_enc_map_from_mapping(mapping_path: str | Path) -> dict[tuple[int, ...], tuple[int, ...]]:
+    enc: dict[tuple[int, ...], tuple[int, ...]] = {}
+    with Path(mapping_path).open('r', encoding='utf-8') as f:
+        for row in csv.DictReader(f):
+            idx = int(row['enc_idx'])
+            hi = int(row['sjis_hi'])
+            lo = int(row['sjis_lo'])
+            if hi == 0 and lo == 0:
+                continue
+            code = _code_for_index(idx)
+            if code[0] >= 0xE0:
+                raise ValueError(f'enc_idx {idx} exceeds S-box lead byte range (0x{code[0]:02X})')
+            enc.setdefault((hi, lo), code)
+    return enc
+
+
 enc_map, dec_map = _build_maps()
 
 
-def encrypt_text(plain_sjis: bytes) -> bytes:
+def encrypt_text(
+    plain_sjis: bytes,
+    custom_enc_map: dict[tuple[int, ...], tuple[int, ...]] | None = None,
+) -> bytes:
+    table = enc_map if custom_enc_map is None else custom_enc_map
     result = bytearray()
     i = 0
     while i < len(plain_sjis):
@@ -68,7 +89,7 @@ def encrypt_text(plain_sjis: bytes) -> bytes:
             result.append(b)
             i += 1
         elif 0xA0 <= b <= 0xDF:
-            result.append(enc_map.get((b,), (b,))[0])
+            result.append(table.get((b,), (b,))[0])
             i += 1
         elif 0x81 <= b <= 0x9F or 0xE0 <= b <= 0xFC:
             if i + 1 >= len(plain_sjis):
@@ -76,7 +97,7 @@ def encrypt_text(plain_sjis: bytes) -> bytes:
                 i += 1
                 continue
             key = (b, plain_sjis[i + 1])
-            result.extend(enc_map.get(key, key))
+            result.extend(table.get(key, key))
             i += 2
         else:
             result.append(b)

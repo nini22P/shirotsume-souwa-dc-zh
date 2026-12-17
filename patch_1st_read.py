@@ -15,6 +15,19 @@ RELOC_FILE = 0x142084
 RELOC_SIZE = 0x143CF8 - RELOC_FILE
 NEW_LIMIT = 2880  # 24 页 20x24 (76..99) 的容量上限，5760 bytes
 
+# copy_save_comment (0x682B8) 补丁：按双字节边界截断、跳过不可见停顿符 '.'/','、始终补 '\0'
+SAVE_COMMENT_ORIG_OFF = 0x682B8
+SAVE_COMMENT_LIT_OFF = 0x6831C
+SAVE_COMMENT_HOOK_FILE = 0x143800
+SAVE_COMMENT_ORIG_HEAD = bytes.fromhex('e62f34e716de3ea000e6')
+SAVE_COMMENT_TRAMPOLINE = bytes.fromhex('18d02b40090009000900')
+SAVE_COMMENT_HOOK_CODE = bytes.fromhex(
+    '17d100e634e780e22c6232e37336238944600c6008201f893c88078b44600c60'
+    '082019893e88f98bf0af09002e88ed892c88eb8922300b8b37360d8944655c65'
+    '582509890021017150210171deaf027600210171daaf017600e00b0000210900'
+    '92c8298c'
+)
+
 LIMIT_SITES = [0x5C262, 0x5C5CA, 0x5C86A, 0x5D024, 0x5D602]
 MAIN_PTR_SITE = 0x12FD18
 
@@ -37,6 +50,26 @@ LIMIT_DESC = {
 def require(condition: bool, message: str) -> None:
     if not condition:
         raise ValueError(message)
+
+
+def patch_save_comment(patched: bytearray) -> None:
+    require(
+        bytes(patched[SAVE_COMMENT_ORIG_OFF : SAVE_COMMENT_ORIG_OFF + len(SAVE_COMMENT_ORIG_HEAD)])
+        == SAVE_COMMENT_ORIG_HEAD,
+        f'Unexpected copy_save_comment prologue at 0x{SAVE_COMMENT_ORIG_OFF:05X}',
+    )
+    hook_end = SAVE_COMMENT_HOOK_FILE + len(SAVE_COMMENT_HOOK_CODE)
+    require(
+        all(b == 0 for b in patched[SAVE_COMMENT_HOOK_FILE:hook_end]),
+        f'Save-comment hook target 0x{SAVE_COMMENT_HOOK_FILE:05X} is not zero-filled',
+    )
+    hook_va = LOAD_BASE + SAVE_COMMENT_HOOK_FILE
+    patched[SAVE_COMMENT_HOOK_FILE:hook_end] = SAVE_COMMENT_HOOK_CODE
+    patched[SAVE_COMMENT_ORIG_OFF : SAVE_COMMENT_ORIG_OFF + len(SAVE_COMMENT_TRAMPOLINE)] = (
+        SAVE_COMMENT_TRAMPOLINE
+    )
+    struct.pack_into('<I', patched, SAVE_COMMENT_LIT_OFF, hook_va)
+    print(f'  save-comment hook 0x{SAVE_COMMENT_ORIG_OFF:05X} -> 0x{hook_va:08X} ({len(SAVE_COMMENT_HOOK_CODE)}B)')
 
 
 def relocate_main_table(data: bytes, page_20x24: int = 76) -> bytes:
@@ -93,6 +126,8 @@ def relocate_main_table(data: bytes, page_20x24: int = 76) -> bytes:
             struct.unpack_from('<H', patched, off)[0] == NEW_LIMIT,
             f'Limit update failed at 0x{off:05X}',
         )
+
+    patch_save_comment(patched)
 
     print(f'  main ptr  0x{MAIN_PTR_SITE:05X}: 0x{MAIN_TABLE_VA:08X} -> 0x{new_main_va:08X} (file 0x{RELOC_FILE:05X})')
     for off in LIMIT_SITES:
